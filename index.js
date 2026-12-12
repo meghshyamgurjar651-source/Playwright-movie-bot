@@ -1,74 +1,85 @@
-const express = require('express');
-const { chromium } = require('playwright');
+import express from "express";
+import { chromium } from "playwright";
 
 const app = express();
 app.use(express.json());
 
-const PORT = process.env.PORT || 3000;
+async function clickUntilUrlMatches(page, selector, matcherFn, maxAttempts = 8) {
+  for (let i = 1; i <= maxAttempts; i++) {
+    await page.locator(selector).first().click({ force: true }).catch(() => {});
+    await page.waitForTimeout(1500);
 
-app.get('/', (req, res) => {
-  res.send('Server is running');
-});
+    const currentUrl = page.url();
+    if (matcherFn(currentUrl)) {
+      return currentUrl;
+    }
 
-app.post('/search', async (req, res) => {
-  const { movieName } = req.body || {};
-
-  if (!movieName || typeof movieName !== 'string' || !movieName.trim()) {
-    return res.status(400).json({
-      success: false,
-      message: 'movieName is required'
-    });
+    await page.goBack({ waitUntil: "domcontentloaded" }).catch(() => {});
+    await page.waitForTimeout(1200);
   }
+  throw new Error("Expected URL nahi mila");
+}
 
+app.post("/search-movie", async (req, res) => {
+  const rawInput = (req.body.movieName || req.body.query || req.body.movie || "").trim();
   let browser;
+
   try {
-    browser = await chromium.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
-    });
+    const lower = rawInput.toLowerCase();
+    let mode = "";
+    let movieName = rawInput;
 
-    const context = await browser.newContext();
-    const page = await context.newPage();
-
-    const searchUrl = `https://vegamoviez.cv/?s=${encodeURIComponent(movieName.trim())}`;
-    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
-
-    const resultLink = page.locator('article a, main a, a[href]').first();
-    const count = await resultLink.count();
-
-    if (count === 0) {
-      return res.json({
-        success: false,
-        message: 'Link not found'
-      });
+    if (lower.startsWith("boll ")) {
+      mode = "boll";
+      movieName = rawInput.slice(5).trim();
+    } else if (lower.startsWith("holl ")) {
+      mode = "holl";
+      movieName = rawInput.slice(5).trim();
+    } else {
+      throw new Error("Prefix 'boll ' ya 'holl ' missing hai");
     }
 
-    const href = await resultLink.getAttribute('href');
-    if (!href) {
-      return res.json({
-        success: false,
-        message: 'Link not found'
-      });
-    }
+    const searchUrl =
+      mode === "boll"
+        ? `https://rogamovies.beauty/search.html?q=${encodeURIComponent(movieName)}`
+        : `https://vegamoviez.cv/search.html?q=${encodeURIComponent(movieName)}`;
 
-    const fullUrl = new URL(href, searchUrl).toString();
+    const downloadPrefix =
+      mode === "boll"
+        ? "https://rogamovies.beauty/download"
+        : "https://vegamoviez.cv/download";
 
-    return res.json({
-      success: true,
-      url: fullUrl
-    });
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: error.message || 'Search failed'
-    });
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+
+    await page.goto(searchUrl, { waitUntil: "domcontentloaded", timeout: 30000 });
+
+    const firstResultSelector =
+      "article a, .post a, .movie-card a, a[href*='movie'], a[href*='download']";
+    await clickUntilUrlMatches(
+      page,
+      firstResultSelector,
+      (url) => url.startsWith(downloadPrefix),
+      8
+    );
+
+    const watchOnlineSelector =
+      "a:text-is('WATCH ONLINE'), button:text-is('WATCH ONLINE'), a:has-text(/watch online/i), button:has-text(/watch online/i), a[href*='playdrive']";
+    const watchUrl = await clickUntilUrlMatches(
+      page,
+      watchOnlineSelector,
+      (url) => url.includes("playdrive.vip/e/"),
+      10
+    );
+
+    res.json({ success: true, watchUrl });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   } finally {
-    if (browser) {
-      await browser.close().catch(() => {});
-    }
+    if (browser) await browser.close().catch(() => {});
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-})
+app.listen(process.env.PORT || 3000, () => {
+  console.log("Server running");
+});
