@@ -4,14 +4,20 @@ const { chromium } = require('playwright');
 const app = express();
 app.use(express.json());
 
+const PORT = process.env.PORT || 3000;
+
 app.get('/', (req, res) => {
   res.send('Server is running');
 });
 
 app.post('/search', async (req, res) => {
-  const movieName = req.body.movieName;
-  if (!movieName) {
-    return res.status(400).json({ error: 'Movie name is required' });
+  const { movieName } = req.body || {};
+
+  if (!movieName || typeof movieName !== 'string' || !movieName.trim()) {
+    return res.status(400).json({
+      success: false,
+      message: 'movieName is required'
+    });
   }
 
   let browser;
@@ -21,30 +27,48 @@ app.post('/search', async (req, res) => {
       args: ['--no-sandbox', '--disable-setuid-sandbox']
     });
 
-    const page = await browser.newPage();
-    await page.goto('https://example.com/?s=' + encodeURIComponent(movieName), {
-      waitUntil: 'domcontentloaded',
-      timeout: 30000
-    });
+    const context = await browser.newContext();
+    const page = await context.newPage();
 
-    const firstLink = await page.locator('a').first().getAttribute('href').catch(() => null);
+    const searchUrl = `https://vegamoviez.cv/?s=${encodeURIComponent(movieName.trim())}`;
+    await page.goto(searchUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
 
-    await browser.close();
+    const resultLink = page.locator('article a, main a, a[href]').first();
+    const count = await resultLink.count();
 
-    if (firstLink) {
-      res.json({ success: true, url: firstLink });
-    } else {
-      res.json({ success: false, message: 'Link not found' });
+    if (count === 0) {
+      return res.json({
+        success: false,
+        message: 'Link not found'
+      });
     }
-  } catch (err) {
+
+    const href = await resultLink.getAttribute('href');
+    if (!href) {
+      return res.json({
+        success: false,
+        message: 'Link not found'
+      });
+    }
+
+    const fullUrl = new URL(href, searchUrl).toString();
+
+    return res.json({
+      success: true,
+      url: fullUrl
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Search failed'
+    });
+  } finally {
     if (browser) {
       await browser.close().catch(() => {});
     }
-    res.status(500).json({ success: false, error: err.message });
   }
 });
 
-const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log('Server running on port ' + PORT);
+  console.log(`Server running on port ${PORT}`);
 })
