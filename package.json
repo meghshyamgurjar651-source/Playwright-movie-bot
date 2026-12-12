@@ -1,6 +1,8 @@
-{  "name": "playwright-movie-bot",
+{
+  "name": "playwright-movie-bot",
   "version": "1.0.0",
   "description": "Playwright API for Movie Search",
+  "type": "module",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
