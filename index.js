@@ -22,7 +22,7 @@ app.post('/search', async (req, res) => {
     });
 
     const page = await browser.newPage();
-    await page.goto(`https://example.com/?s=${encodeURIComponent(movieName)}`, {
+    await page.goto('https://example.com/?s=' + encodeURIComponent(movieName), {
       waitUntil: 'domcontentloaded',
       timeout: 30000
     });
@@ -37,12 +37,14 @@ app.post('/search', async (req, res) => {
       res.json({ success: false, message: 'Link not found' });
     }
   } catch (err) {
-    if (browser) await browser.close().catch(() => {});
+    if (browser) {
+      await browser.close().catch(() => {});
+    }
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
-}
+  console.log('Server running on port ' + PORT);
+})
