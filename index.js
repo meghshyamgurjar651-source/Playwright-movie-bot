@@ -20,6 +20,26 @@ async function clickUntilUrlMatches(page, selector, matcherFn, maxAttempts = 8) 
   throw new Error("Expected URL nahi mila");
 }
 
+async function fastWatchOnlineLoop(page, selector, maxAttempts = 12) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    await page.locator(selector).first().click({ force: true, noWaitAfter: true }).catch(() => {});
+
+    if (attempt === 1) {
+      await page.goBack({ waitUntil: "commit" }).catch(() => {});
+      continue;
+    }
+
+    await page.waitForTimeout(1000);
+    const currentUrl = page.url();
+    if (currentUrl.includes("https://playdrive.vip/e/")) {
+      return currentUrl;
+    }
+
+    await page.goBack({ waitUntil: "commit" }).catch(() => {});
+  }
+  throw new Error("https://playdrive.vip/e/ URL nahi mila");
+}
+
 app.post("/search-movie", async (req, res) => {
   const rawInput = (req.body.movieName || req.body.query || req.body.movie || "").trim();
   let browser;
@@ -65,12 +85,7 @@ app.post("/search-movie", async (req, res) => {
 
     const watchOnlineSelector =
       "a:text-is('WATCH ONLINE'), button:text-is('WATCH ONLINE'), a:has-text(/watch online/i), button:has-text(/watch online/i), a[href*='playdrive']";
-    const watchUrl = await clickUntilUrlMatches(
-      page,
-      watchOnlineSelector,
-      (url) => url.includes("playdrive.vip/e/"),
-      10
-    );
+    const watchUrl = await fastWatchOnlineLoop(page, watchOnlineSelector, 12);
 
     res.json({ success: true, watchUrl });
   } catch (err) {
